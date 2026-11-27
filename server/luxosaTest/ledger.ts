@@ -33,6 +33,33 @@ export type LedgerStatus =
   | 'BLOCKED_MODE_CONFIG_INVALID'
   | 'UNKNOWN';
 
+export type WorkflowEnrollmentStatus =
+  | 'NOT_STARTED'
+  | 'REMOVING'
+  | 'ADDING'
+  | 'ENROLLED'
+  | 'FAILED_REMOVE'
+  | 'FAILED_ADD'
+  | 'UNKNOWN_REMOVE'
+  | 'UNKNOWN_ADD'
+  | 'FAILED_LOCK'
+  | 'SUPERSEDED'
+  | 'BLOCKED_CONFIG';
+
+export interface WorkflowEnrollmentState {
+  contactId: string;
+  workflowId: string;
+  submissionId: string;
+  submissionCreatedAt: string;
+  status: WorkflowEnrollmentStatus;
+  attempt: number;
+  lastOperation: 'remove' | 'add' | null;
+  lastHttpStatus: number | null;
+  lastRequestId: string | null;
+  errorMessage: string | null;
+  updatedAt: string;
+}
+
 export interface LedgerEntry {
   submissionId: string;
   status: LedgerStatus;
@@ -52,6 +79,10 @@ export interface LedgerEntry {
   // snapshot is what lets a retry reconstruct previous+new correctly.
   // Technical metadata only (file ids/urls/names), never the PDF itself.
   documentsSnapshotBeforeUpload: DocumentiMap | null;
+  workflowEnrollmentStatus: WorkflowEnrollmentStatus;
+  workflowEnrollmentAttempt: number;
+  workflowEnrollmentRequestId: string | null;
+  workflowEnrollmentError: string | null;
 }
 
 export interface ClaimResult {
@@ -63,6 +94,8 @@ export interface Ledger {
   claim(submissionId: string, contactId: string | null): Promise<ClaimResult>;
   get(submissionId: string): Promise<LedgerEntry | null>;
   update(submissionId: string, patch: Partial<LedgerEntry>): Promise<LedgerEntry>;
+  getWorkflowEnrollment(contactId: string, workflowId: string): Promise<WorkflowEnrollmentState | null>;
+  setWorkflowEnrollment(state: WorkflowEnrollmentState): Promise<void>;
 }
 
 function emptyEntry(submissionId: string, contactId: string | null): LedgerEntry {
@@ -79,6 +112,10 @@ function emptyEntry(submissionId: string, contactId: string | null): LedgerEntry
     resultHash: null,
     errorMessage: null,
     documentsSnapshotBeforeUpload: null,
+    workflowEnrollmentStatus: 'NOT_STARTED',
+    workflowEnrollmentAttempt: 0,
+    workflowEnrollmentRequestId: null,
+    workflowEnrollmentError: null,
   };
 }
 
@@ -86,6 +123,7 @@ function emptyEntry(submissionId: string, contactId: string | null): LedgerEntry
 // via LUXOSA_LEDGER_PROVIDER=memory-dev-only (see getLedger below).
 export class InMemoryLedger implements Ledger {
   private store = new Map<string, LedgerEntry>();
+  private workflowStore = new Map<string, WorkflowEnrollmentState>();
 
   async claim(submissionId: string, contactId: string | null): Promise<ClaimResult> {
     const existing = this.store.get(submissionId);
@@ -106,6 +144,14 @@ export class InMemoryLedger implements Ledger {
     this.store.set(submissionId, updated);
     return updated;
   }
+
+  async getWorkflowEnrollment(contactId: string, workflowId: string): Promise<WorkflowEnrollmentState | null> {
+    return this.workflowStore.get(workflowEnrollmentKey(contactId, workflowId)) ?? null;
+  }
+
+  async setWorkflowEnrollment(state: WorkflowEnrollmentState): Promise<void> {
+    this.workflowStore.set(workflowEnrollmentKey(state.contactId, state.workflowId), state);
+  }
 }
 
 // Short technical retention, not a data-retention policy for customer data
@@ -118,9 +164,14 @@ export class InMemoryLedger implements Ledger {
 // refreshed (slid) on every update() so it tracks from the last touch of
 // the technical transaction, not a fixed calendar date.
 const LEDGER_TTL_SECONDS = 7 * 24 * 60 * 60;
+const WORKFLOW_ENROLLMENT_TTL_SECONDS = 45 * 24 * 60 * 60;
 
 function ledgerKey(submissionId: string): string {
   return `luxosa-test:ledger:${submissionId}`;
+}
+
+function workflowEnrollmentKey(contactId: string, workflowId: string): string {
+  return `luxosa-test:workflow-enrollment:${workflowId}:${contactId}`;
 }
 
 // Minimal surface this module needs from the Redis client — lets tests
@@ -164,6 +215,16 @@ export class RedisLedger implements Ledger {
     const updated: LedgerEntry = { ...existing, ...patch, updatedAt: new Date().toISOString() };
     await this.client.set(key, updated, { ex: LEDGER_TTL_SECONDS });
     return updated;
+  }
+
+  async getWorkflowEnrollment(contactId: string, workflowId: string): Promise<WorkflowEnrollmentState | null> {
+    return this.client.get<WorkflowEnrollmentState>(workflowEnrollmentKey(contactId, workflowId));
+  }
+
+  async setWorkflowEnrollment(state: WorkflowEnrollmentState): Promise<void> {
+    await this.client.set(workflowEnrollmentKey(state.contactId, state.workflowId), state, {
+      ex: WORKFLOW_ENROLLMENT_TTL_SECONDS,
+    });
   }
 }
 

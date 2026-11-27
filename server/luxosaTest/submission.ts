@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { validateSubmission } from './submissionSchema.js';
 import { reconcileIdentity as realReconcileIdentity } from './identity.js';
 import { getLedger, type Ledger } from './ledger.js';
-import type { LedgerStatus } from './ledger.js';
+import type { LedgerStatus, WorkflowEnrollmentStatus } from './ledger.js';
 import { buildLuxosaTestResult } from '../../src/lib/luxosaTest/result.js';
 import { t } from '../../src/i18n/t.js';
 import { withLanguage, isSupportedLanguage, DEFAULT_LANGUAGE } from './language.js';
@@ -33,8 +33,11 @@ import {
   FIELD_ULTIMA_DATA,
   FIELD_CONSENSO_MARKETING,
   CONSENSO_MARKETING_OPTION,
+  addContactToWorkflow as realAddContactToWorkflow,
+  removeContactFromWorkflow as realRemoveContactFromWorkflow,
 } from './ghlClient.js';
 import { DOSSIER_EMAIL_TEMPLATE_ID, renderDossierTemplate } from './emailTemplate.js';
+import { ensureWfLt001Enrollment } from './workflowEnrollment.js';
 
 export interface SubmissionOutcome {
   submissionId: string;
@@ -42,6 +45,8 @@ export interface SubmissionOutcome {
   contactId: string | null;
   errorMessage?: string;
   emailMessageId?: string | null;
+  workflowEnrollmentStatus?: WorkflowEnrollmentStatus;
+  workflowEnrollmentError?: string;
 }
 
 // Injectable collaborators — defaulted to the real GHL/PDF/ledger
@@ -58,6 +63,8 @@ export interface SubmissionDeps {
   uploadDocument: typeof realUploadDocument;
   sendDossierEmail: typeof realSendDossierEmail;
   getDossierEmailTemplate: () => Promise<string | null>;
+  addContactToWorkflow: typeof realAddContactToWorkflow;
+  removeContactFromWorkflow: typeof realRemoveContactFromWorkflow;
   // Tests inject an in-memory fake; production leaves it undefined so the
   // Documenti lock falls back to the real Upstash client.
   lockClient?: LockClient;
@@ -79,6 +86,8 @@ function resolveDeps(overrides: Partial<SubmissionDeps>): SubmissionDeps {
     uploadDocument: overrides.uploadDocument ?? realUploadDocument,
     sendDossierEmail: overrides.sendDossierEmail ?? realSendDossierEmail,
     getDossierEmailTemplate: overrides.getDossierEmailTemplate ?? (() => getEmailTemplateHtml(DOSSIER_EMAIL_TEMPLATE_ID)),
+    addContactToWorkflow: overrides.addContactToWorkflow ?? realAddContactToWorkflow,
+    removeContactFromWorkflow: overrides.removeContactFromWorkflow ?? realRemoveContactFromWorkflow,
     lockClient: overrides.lockClient,
   };
 }
@@ -270,6 +279,21 @@ export async function processSubmission(
   const claim = await ledger.claim(data.submissionId, contactId);
   if (!claim.claimed) {
     const existing = claim.existing!;
+    if (existing.status === 'COMPLETED') {
+      const enrollment = await ensureWfLt001Enrollment(data.submissionId, existing.contactId, {
+        ledger,
+        addContactToWorkflow: deps.addContactToWorkflow,
+        removeContactFromWorkflow: deps.removeContactFromWorkflow,
+        lockClient: deps.lockClient,
+      });
+      return {
+        submissionId: data.submissionId,
+        status: existing.status,
+        contactId: existing.contactId,
+        workflowEnrollmentStatus: enrollment.status,
+        workflowEnrollmentError: enrollment.errorMessage,
+      };
+    }
     return {
       submissionId: data.submissionId,
       status: existing.status,
@@ -418,7 +442,20 @@ export async function processSubmission(
       customFields: [{ id: FIELD_ULTIMA_DATA, value: submittedAt.toISOString().slice(0, 10) }],
     });
     await ledger.update(data.submissionId, { status: 'COMPLETED' });
-    return { submissionId: data.submissionId, status: 'COMPLETED', contactId, emailMessageId };
+    const enrollment = await ensureWfLt001Enrollment(data.submissionId, contactId, {
+      ledger,
+      addContactToWorkflow: deps.addContactToWorkflow,
+      removeContactFromWorkflow: deps.removeContactFromWorkflow,
+      lockClient: deps.lockClient,
+    });
+    return {
+      submissionId: data.submissionId,
+      status: 'COMPLETED',
+      contactId,
+      emailMessageId,
+      workflowEnrollmentStatus: enrollment.status,
+      workflowEnrollmentError: enrollment.errorMessage,
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     try {

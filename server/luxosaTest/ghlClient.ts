@@ -281,6 +281,7 @@ export async function getEmailTemplateHtml(templateId: string): Promise<string |
 }
 
 const SEND_EMAIL_TIMEOUT_MS = 15_000;
+const WORKFLOW_OPERATION_TIMEOUT_MS = 15_000;
 // Shape confirmed empirically against the real endpoint (2026-10-10):
 // POST /conversations/messages, Version 2021-04-15. Validation progression
 // observed: missing contactId -> 404 CONVERSATIONS_MSG_CONTACT_ID_NOT_PROVIDED;
@@ -358,4 +359,116 @@ export async function sendDossierEmail(input: SendEmailInput): Promise<SendEmail
   }
 
   return { status: res.status, body, messageId: extractMessageId(body) };
+}
+
+export type WorkflowOperation = 'remove' | 'add';
+
+export class WorkflowOperationError extends Error {
+  operation: WorkflowOperation;
+  status: number | null;
+  retryable: boolean;
+  ambiguous: boolean;
+  requestId: string | null;
+
+  constructor(
+    operation: WorkflowOperation,
+    message: string,
+    options: { status?: number | null; retryable?: boolean; ambiguous?: boolean; requestId?: string | null } = {},
+  ) {
+    super(message);
+    this.name = 'WorkflowOperationError';
+    this.operation = operation;
+    this.status = options.status ?? null;
+    this.retryable = options.retryable ?? false;
+    this.ambiguous = options.ambiguous ?? false;
+    this.requestId = options.requestId ?? null;
+  }
+}
+
+export interface WorkflowOperationResult {
+  status: number;
+  succeeded: boolean;
+  notEnrolled?: boolean;
+  requestId?: string | null;
+}
+
+function bodyText(body: unknown): string {
+  return typeof body === 'string' ? body : JSON.stringify(body);
+}
+
+function isExplicitNotEnrolled(status: number, body: unknown): boolean {
+  if (status !== 400 && status !== 404 && status !== 422) return false;
+  const message = bodyText(body).toLowerCase();
+  return /not enrolled|not in (the )?workflow|is not part of (the )?workflow|contact.*workflow.*not found/.test(message);
+}
+
+async function workflowRequest(
+  operation: WorkflowOperation,
+  contactId: string,
+  workflowId: string,
+): Promise<WorkflowOperationResult> {
+  assertSandboxWriteAllowed(contactId);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), WORKFLOW_OPERATION_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(
+      `${BASE_URL}/contacts/${encodeURIComponent(contactId)}/workflow/${encodeURIComponent(workflowId)}`,
+      {
+        method: operation === 'add' ? 'POST' : 'DELETE',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${getToken()}`,
+          Version: 'v3',
+          Accept: 'application/json',
+        },
+      },
+    );
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new WorkflowOperationError(operation, `GHL workflow ${operation} timed out`, {
+        ambiguous: true,
+      });
+    }
+    throw new WorkflowOperationError(operation, err instanceof Error ? err.message : String(err), {
+      retryable: true,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  const text = await res.text();
+  const requestId = res.headers.get('x-request-id') ?? res.headers.get('x-correlation-id') ?? res.headers.get('trace-id');
+  let body: unknown = text;
+  try { body = text ? JSON.parse(text) : null; } catch { /* keep raw text */ }
+
+  if (operation === 'remove' && isExplicitNotEnrolled(res.status, body)) {
+    return { status: res.status, succeeded: true, notEnrolled: true, requestId };
+  }
+
+  if (res.status < 200 || res.status >= 300) {
+    throw new WorkflowOperationError(
+      operation,
+      `GHL workflow ${operation} failed: ${res.status} ${bodyText(body).slice(0, 300)}`,
+      { status: res.status, retryable: res.status === 429 || res.status >= 500, requestId },
+    );
+  }
+
+  const payload = body as { succeeded?: boolean; succeded?: boolean } | null;
+  const succeeded = payload?.succeeded ?? payload?.succeded;
+  if (succeeded !== true) {
+    throw new WorkflowOperationError(operation, `GHL workflow ${operation} returned no success confirmation`, {
+      status: res.status,
+      requestId,
+    });
+  }
+  return { status: res.status, succeeded: true, requestId };
+}
+
+export async function addContactToWorkflow(contactId: string, workflowId: string): Promise<WorkflowOperationResult> {
+  return workflowRequest('add', contactId, workflowId);
+}
+
+export async function removeContactFromWorkflow(contactId: string, workflowId: string): Promise<WorkflowOperationResult> {
+  return workflowRequest('remove', contactId, workflowId);
 }

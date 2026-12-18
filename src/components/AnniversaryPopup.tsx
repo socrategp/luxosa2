@@ -10,8 +10,6 @@ const POPUP_IMAGE = 'https://files.leadconnectorhq.com/file/6b1d8b6591afa8343500
 
 interface AnniversaryPopupProps {
   delayMs?: number;
-  // Anteprima: ignora la memoria "già visto" e non la scrive.
-  preview?: boolean;
 }
 
 function wasSeen(): boolean {
@@ -30,23 +28,20 @@ function markSeen(): void {
   }
 }
 
-export default function AnniversaryPopup({
-  delayMs = DEFAULT_DELAY_MS,
-  preview = false,
-}: AnniversaryPopupProps) {
+export default function AnniversaryPopup({ delayMs = DEFAULT_DELAY_MS }: AnniversaryPopupProps) {
   const [open, setOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (!preview && wasSeen()) return;
+    if (wasSeen()) return;
     const timer = window.setTimeout(() => setOpen(true), delayMs);
     return () => window.clearTimeout(timer);
-  }, [delayMs, preview]);
+  }, [delayMs]);
 
   const close = useCallback(() => {
     setOpen(false);
-    if (!preview) markSeen();
-  }, [preview]);
+    markSeen();
+  }, []);
 
   useEffect(() => {
     if (!open) return;

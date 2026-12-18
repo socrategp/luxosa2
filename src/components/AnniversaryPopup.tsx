@@ -6,6 +6,7 @@ import { getAnniversaryUrl } from '../lib/anniversaryLink';
 const premiumEase: [number, number, number, number] = [0.25, 0.1, 0, 1];
 const SEEN_KEY = 'luxosa-anniversary-popup-seen';
 const DEFAULT_DELAY_MS = 6000;
+const SCROLL_KEYS = new Set([' ', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
 const POPUP_IMAGE = 'https://files.leadconnectorhq.com/file/6b1d8b6591afa8343500e380/07-un-pensiero-per-te.png';
 
 interface AnniversaryPopupProps {
@@ -45,14 +46,35 @@ export default function AnniversaryPopup({ delayMs = DEFAULT_DELAY_MS }: Anniver
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const html = document.documentElement;
+    const body = document.body;
+    const previous = {
+      htmlOverflow: html.style.overflow,
+      bodyOverflow: body.style.overflow,
+      htmlOverscroll: html.style.overscrollBehavior,
+    };
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    html.style.overscrollBehavior = 'none';
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return close();
+      const onControl = e.target instanceof Element && e.target.closest('a, button');
+      if (SCROLL_KEYS.has(e.key) && !(e.key === ' ' && onControl)) e.preventDefault();
+    };
+    const blockScroll = (e: Event) => e.preventDefault();
+
     window.addEventListener('keydown', onKey);
+    window.addEventListener('wheel', blockScroll, { passive: false });
+    window.addEventListener('touchmove', blockScroll, { passive: false });
     closeRef.current?.focus();
     return () => {
       window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('wheel', blockScroll);
+      window.removeEventListener('touchmove', blockScroll);
+      html.style.overflow = previous.htmlOverflow;
+      body.style.overflow = previous.bodyOverflow;
+      html.style.overscrollBehavior = previous.htmlOverscroll;
     };
   }, [open, close]);
 
@@ -68,7 +90,7 @@ export default function AnniversaryPopup({ delayMs = DEFAULT_DELAY_MS }: Anniver
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.6, ease: premiumEase }}
-          className="fixed inset-0 z-[9998] flex items-center justify-center p-4 md:p-8"
+          className="fixed inset-0 z-[9998] flex items-center justify-center overflow-hidden overscroll-none touch-none p-4 md:p-8"
         >
           <div className="absolute inset-0 bg-deep/80 backdrop-blur-sm" onClick={close} />
           <motion.div

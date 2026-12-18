@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, X } from 'lucide-react';
 import { getAnniversaryUrl } from '../lib/anniversaryLink';
@@ -78,7 +79,11 @@ export default function AnniversaryPopup({ delayMs = DEFAULT_DELAY_MS }: Anniver
     };
   }, [open, close]);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  // Portal nel body: <main> ha transform/filter (animazione di pagina), che
+  // renderebbe "fixed" relativo all'intera pagina invece che alla finestra.
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -126,6 +131,7 @@ export default function AnniversaryPopup({ delayMs = DEFAULT_DELAY_MS }: Anniver
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

@@ -4,6 +4,7 @@ import { MapPin, Phone, Mail, Clock, ArrowRight, ArrowDown, Ear, Search, Fingerp
 import MessinaHoursCalendar from '../../components/MessinaHoursCalendar';
 import MessinaFinalEntry from '../../components/MessinaFinalEntry';
 import MessinaPrimaVolta from '../../components/MessinaPrimaVolta';
+import AnniversaryPopup from '../../components/AnniversaryPopup';
 import TestimonialsCarousel from '../../components/TestimonialsCarousel';
 import type { TestimonialItem } from '../../components/TestimonialsCarousel';
 import { t } from '../../i18n/t';
@@ -453,6 +454,7 @@ export default function MessinaCavourPage() {
       />
       <MessinaFinalEntry />
       <MCContact />
+      <AnniversaryPopup />
     </>
   );
 }

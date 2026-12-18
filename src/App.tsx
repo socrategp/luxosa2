@@ -19,6 +19,7 @@ const MessinaCavourPage = lazy(() => import('./pages/sedi/MessinaCavourPage'));
 const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage'));
 const CookiePolicyPage = lazy(() => import('./pages/CookiePolicyPage'));
 const LuxosaTestLandingPage = lazy(() => import('./pages/LuxosaTestLandingPage'));
+const AnniversaryPopupPreviewPage = lazy(() => import('./pages/AnniversaryPopupPreviewPage'));
 
 function QuizOverlay() {
   const { quizOpen, quizVariant, closeQuiz } = useQuiz();
@@ -45,6 +46,7 @@ export function AppContent() {
           <Routes>
             {/* Luxosa Test landing for external traffic — not linked from the site navigation */}
             <Route path="/luxosa-test" element={<LuxosaTestLandingPage />} />
+            <Route path="/anteprima-popup-anniversario" element={<AnniversaryPopupPreviewPage />} />
             <Route element={<MainLayout />}>
               <Route path="/" element={<HomePage />} />
               <Route path="/il-metodo" element={<IlMetodoPage />} />

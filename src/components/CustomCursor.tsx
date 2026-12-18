@@ -117,7 +117,7 @@ export default function CustomCursor() {
     ? 'rgba(196,174,140,0.75)'
     : onDark
       ? 'rgba(196,174,140,0.55)'
-      : 'rgba(28,26,23,0.3)';
+      : 'rgba(28,26,23,0.6)';
 
   return (
     <>
@@ -139,6 +139,7 @@ export default function CustomCursor() {
           }}
           transition={{ duration: 0.25, ease: 'easeOut' }}
           className="w-[6px] h-[6px] rounded-full"
+          style={{ boxShadow: onDark ? '0 0 0 1.5px rgba(28,26,23,0.55)' : '0 0 0 1.5px rgba(255,255,255,0.85)' }}
         />
       </motion.div>
 

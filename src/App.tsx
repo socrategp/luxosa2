@@ -19,6 +19,7 @@ const MessinaCavourPage = lazy(() => import('./pages/sedi/MessinaCavourPage'));
 const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage'));
 const CookiePolicyPage = lazy(() => import('./pages/CookiePolicyPage'));
 const LuxosaTestLandingPage = lazy(() => import('./pages/LuxosaTestLandingPage'));
+
 function QuizOverlay() {
   const { quizOpen, quizVariant, closeQuiz } = useQuiz();
   return (
